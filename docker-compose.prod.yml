@@ -1,0 +1,81 @@
+# Production stack for a single server (e.g. AWS EC2), always in stub mode.
+#
+#   docker compose -f docker-compose.prod.yml up -d --build
+#
+# Everything is served on port 80 through nginx:
+#   http://<server>/      -> frontend (Next.js)
+#   http://<server>/api/  -> backend (FastAPI), the /api prefix is stripped
+#
+# Because the browser talks to one origin, the frontend is built with the
+# relative API URL "/api": no server IP is baked into the build and CORS never
+# comes into play. The backend and frontend ports are not published; only
+# nginx is reachable from outside.
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    # --proxy-headers makes request.client the real visitor (from nginx's
+    # X-Forwarded-For) instead of the nginx container, so the per-IP rate
+    # limiter limits each visitor rather than everyone at once. Trusting any
+    # forwarder is safe here because port 8000 is not published: nginx is the
+    # only thing that can reach the backend.
+    command:
+      - uvicorn
+      - app.main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --proxy-headers
+      - --forwarded-allow-ips
+      - "*"
+    volumes:
+      - ./data/demo:/app/data/demo:ro
+      # Named volumes start out owned by the image's appuser, so the
+      # non-root backend can write to them (a host bind mount would be
+      # created root-owned by the Docker daemon).
+      - uploads:/app/uploads
+      - outputs:/app/outputs
+    environment:
+      - DEMO_DATA_DIR=/app/data/demo
+      # Fixed on purpose: docker/pytorch modes cannot run inside this container.
+      - INFERENCE_MODE=stub
+      - GEMINI_API_KEYS=${GEMINI_API_KEYS:-}
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-3.6-flash}
+      - GEMINI_FALLBACK_MODELS=${GEMINI_FALLBACK_MODELS:-gemini-2.5-flash,gemini-2.0-flash}
+      - DISABLE_OPENAPI_DOCS=${DISABLE_OPENAPI_DOCS:-false}
+      - KEEP_ALIVE=false
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: /api
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - frontend
+      - backend
+
+volumes:
+  uploads:
+  outputs:
