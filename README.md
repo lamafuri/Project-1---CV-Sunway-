@@ -234,6 +234,63 @@ cd frontend && npm run typecheck && npm run lint && npm run build
 
 ---
 
+## Deploy to AWS EC2
+
+The production stack (`docker-compose.prod.yml`) runs the backend in `stub` mode, the frontend, and nginx on port 80:
+
+| Address | Goes to |
+|---|---|
+| `http://<server>/` | Dashboard (Next.js) |
+| `http://<server>/api/...` | Backend (FastAPI), e.g. `/api/health`, `/api/docs` |
+
+The browser only ever talks to one address, so no IP is built into the frontend and no CORS setup is needed.
+
+### 1. Launch the instance (once)
+
+- **AMI:** Ubuntu 24.04 LTS. **Type:** `t3.small` or larger (2 GB RAM). **Disk:** 20 GB.
+- **Security group inbound:** port 22 (SSH) from your IP only, port 80 (HTTP) from anywhere.
+- Attach an **Elastic IP** so the address survives restarts.
+
+### 2. Prepare the server (once, about 10 to 20 minutes)
+
+```bash
+ssh -i your-key.pem ubuntu@<ELASTIC-IP>
+curl -fsSL https://raw.githubusercontent.com/lamafuri/Project-1---CV-Sunway-/main/scripts/ec2-setup.sh | bash
+```
+
+This installs Docker, adds 2 GB swap (the frontend build needs it), clones the repo to `~/uddhar`, and starts the stack. Open `http://<ELASTIC-IP>/` when it finishes.
+
+### 3. Turn on automatic deploys
+
+In GitHub, open **Settings → Secrets and variables → Actions** and add:
+
+| Secret | Value |
+|---|---|
+| `EC2_HOST` | The Elastic IP |
+| `EC2_USER` | `ubuntu` |
+| `EC2_SSH_KEY` | The full contents of your `.pem` key file |
+| `GEMINI_API_KEYS` | Optional, for the AI-written brief |
+
+### How the pipeline works
+
+```text
+push to main → ci (backend tests, ML tests, frontend typecheck + lint + build)
+             → deploy (only if ci passed): SSH to EC2 → git reset to the tested commit
+               → write .env from secrets → docker compose up --build → health check
+```
+
+Pull requests run `ci` only. A deploy can also be started by hand from the **Actions** tab (`deploy` → **Run workflow**). Redeploys reuse Docker's build cache and take a few minutes.
+
+Useful commands on the server (from `~/uddhar`):
+
+```bash
+docker compose -f docker-compose.prod.yml ps              # status
+docker compose -f docker-compose.prod.yml logs -f backend # logs
+docker compose -f docker-compose.prod.yml restart         # restart everything
+```
+
+---
+
 ## The Problem
 
 When disasters strike, response teams need fast answers:
