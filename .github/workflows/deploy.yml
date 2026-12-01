@@ -54,6 +54,28 @@ jobs:
           chmod 600 ~/.ssh/ec2.pem
           ssh-keyscan -H "$EC2_HOST" >> ~/.ssh/known_hosts 2>/dev/null
 
+      # Makes a fresh instance deployable without running ec2-setup.sh by hand:
+      # clones the repo if it is missing, then installs Docker and swap if
+      # either is missing. Does nothing on an already prepared server.
+      - name: Prepare server (first deploy only)
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+          REPO_URL: https://github.com/${{ github.repository }}.git
+        run: |
+          ssh -i ~/.ssh/ec2.pem "$EC2_USER@$EC2_HOST" bash -s -- "$APP_DIR" "$REPO_URL" <<'REMOTE'
+          set -euo pipefail
+          if [ ! -d ~/"$1"/.git ]; then
+            echo "No checkout at ~/$1, cloning $2"
+            command -v git >/dev/null || { sudo apt-get update -y && sudo apt-get install -y git; }
+            git clone --quiet "$2" ~/"$1"
+          fi
+          if ! command -v docker >/dev/null || [ -z "$(swapon --show)" ]; then
+            echo "Installing Docker and/or swap"
+            SETUP_ONLY=1 bash ~/"$1"/scripts/ec2-setup.sh
+          fi
+          REMOTE
+
       - name: Write .env on the server
         env:
           EC2_HOST: ${{ secrets.EC2_HOST }}
@@ -77,21 +99,21 @@ jobs:
           git reset --hard "$2"
           echo "Deploying $(git log -1 --oneline)"
 
-          docker compose -f docker-compose.prod.yml up -d --build --remove-orphans
+          sudo docker compose -f docker-compose.prod.yml up -d --build --remove-orphans
           # nginx resolves backend/frontend once at start; recreated containers
           # get new IPs, so restart it to pick them up.
-          docker compose -f docker-compose.prod.yml restart nginx
+          sudo docker compose -f docker-compose.prod.yml restart nginx
 
           for i in $(seq 1 30); do
             if curl -fsS http://localhost/api/health; then
               echo
-              docker image prune -f >/dev/null
+              sudo docker image prune -f >/dev/null
               exit 0
             fi
             sleep 5
           done
           echo "Backend did not become healthy" >&2
-          docker compose -f docker-compose.prod.yml logs --tail=80
+          sudo docker compose -f docker-compose.prod.yml logs --tail=80
           exit 1
           REMOTE
 
