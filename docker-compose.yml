@@ -11,8 +11,11 @@ services:
       # The app writes /app/uploads and /app/outputs (one level above the app
       # package — see backend/app/config.py). Mounting /app/app/... here left
       # dead mounts while jobs silently piled up in the container layer.
-      - ./backend/uploads:/app/uploads
-      - ./backend/outputs:/app/outputs
+      # Named volumes, not host folders: Docker creates a missing host folder
+      # owned by root, and the backend runs as uid 1000, so every analysis
+      # failed with PermissionError. Named volumes start out owned by appuser.
+      - uploads:/app/uploads
+      - outputs:/app/outputs
       # docker.sock is NOT mounted by default (host root-equivalent risk).
       # For INFERENCE_MODE=docker locally:
       #   docker compose -f docker-compose.yml -f docker-compose.docker-inference.yml up --build
@@ -54,3 +57,7 @@ services:
     image: yukti-xview2-inference
     profiles:
       - build-ml
+
+volumes:
+  uploads:
+  outputs:
