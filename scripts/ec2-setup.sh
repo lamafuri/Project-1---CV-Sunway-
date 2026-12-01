@@ -40,6 +40,13 @@ if [ ! -f "$APP_DIR/.env" ]; then
     chmod 600 "$APP_DIR/.env"
 fi
 
+# The deploy workflow sets SETUP_ONLY=1: it writes .env and starts the
+# stack itself right afterwards.
+if [ "${SETUP_ONLY:-0}" = "1" ]; then
+    echo "==> Server prepared (SETUP_ONLY, not starting the stack)"
+    exit 0
+fi
+
 echo "==> First build and start (about 10-20 minutes)"
 cd "$APP_DIR"
 # The docker group membership only applies to new logins, so use sudo here.
