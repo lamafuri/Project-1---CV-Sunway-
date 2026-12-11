@@ -1,0 +1,4 @@
+mexico-earthquake_00000006
+mexico-earthquake_00000076
+midwest-flooding_00000008
+midwest-flooding_00000011

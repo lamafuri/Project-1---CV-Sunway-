@@ -46,3 +46,7 @@ ml/checkpoints/*.ckpt
 ml/build_log*.txt
 .smoke_tmp.py
 *.tmp.mjs
+
+# Evaluation runs: keep summaries, csv and charts; raw masks and per-pair cache are regenerable
+results/*/masks/
+results/*/pairs/
